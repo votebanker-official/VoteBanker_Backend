@@ -3,7 +3,7 @@ const express = require("express");
 const { authenticate } = require("../admin/access");
 const { getSupabaseAdmin } = require("../lib/clients");
 
-const SERVICE_NAME = "Personal VoteBanker";
+const SERVICE_NAME = "Personal Vote Banker";
 const SERVICE_PRICE_INR = 15000;
 const BOOKING_COLUMNS =
   "id, user_id, user_name, service_name, service_price_inr, booking_status, created_at, idempotency_key";

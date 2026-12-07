@@ -6,6 +6,8 @@ const { generateWebsite } = require("../website_ai");
 const { trackActivity } = require("../admin/activity");
 
 const router = express.Router();
+const WEBSITE_MEDIA_BUCKET = "profile-photos";
+const WEBSITE_MEDIA_SLOTS = new Set(["profile-photo", "cover-photo"]);
 
 const generateLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -69,8 +71,33 @@ function sanitizeText(value, max) {
   return value.trim().slice(0, max);
 }
 
-function validateProfileData(profile) {
+function photoExtension(contentType) {
+  if (contentType === "image/png") return "png";
+  if (contentType === "image/webp") return "webp";
+  if (contentType === "image/jpeg") return "jpg";
+  return null;
+}
+
+function websiteMediaPath(userId, slot, extension) {
+  return `${userId}/website/${slot}.${extension}`;
+}
+
+function publicWebsiteMediaUrl(supabaseUrl, path) {
+  const base = String(supabaseUrl || "").replace(/\/$/, "");
+  return `${base}/storage/v1/object/public/${WEBSITE_MEDIA_BUCKET}/${path}`;
+}
+
+function mediaOrExisting(incoming, saved) {
+  const media = asObject(incoming);
+  if (sanitizeText(media.url, 2000) || sanitizeText(media.base64, 3_000_000)) {
+    return media;
+  }
+  return asObject(saved);
+}
+
+function validateProfileData(profile, existingProfile = {}) {
   const source = asObject(profile);
+  const existing = asObject(existingProfile);
   const fullName = sanitizeText(source.fullName, 120);
   const designation = sanitizeText(source.designation, 120);
   const constituency = sanitizeText(source.constituency, 160);
@@ -83,8 +110,11 @@ function validateProfileData(profile) {
     value: {
       fullName,
       designation,
-      profilePhoto: asObject(source.profilePhoto),
-      coverPhoto: asObject(source.coverPhoto),
+      profilePhoto: mediaOrExisting(
+        source.profilePhoto,
+        existing.profilePhoto
+      ),
+      coverPhoto: mediaOrExisting(source.coverPhoto, existing.coverPhoto),
       constituency,
       district: sanitizeText(source.district, 120),
       state: sanitizeText(source.state, 120),
@@ -129,7 +159,8 @@ function buildUpsert(body, userId, existing) {
     return { error: "invalid_template", status: 400 };
   }
 
-  const profileCheck = validateProfileData(source.profileData);
+  const currentProfileData = asObject(existing?.profile_data);
+  const profileCheck = validateProfileData(source.profileData, currentProfileData);
   if (profileCheck.error) return profileCheck;
 
   const design = asObject(source.designSettings);
@@ -262,6 +293,43 @@ router.get("/me", requireUser, async (req, res, next) => {
     next(err);
   }
 });
+
+router.post(
+  "/me/media/:slot",
+  requireUser,
+  express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "2mb" }),
+  async (req, res, next) => {
+    try {
+      const { slot } = req.params;
+      const contentType = String(req.headers["content-type"] || "")
+        .split(";")[0]
+        .trim();
+      const extension = photoExtension(contentType);
+      const bytes = req.body;
+      if (
+        !WEBSITE_MEDIA_SLOTS.has(slot) ||
+        !extension ||
+        !Buffer.isBuffer(bytes) ||
+        bytes.length === 0
+      ) {
+        return res.status(400).json({ error: "invalid_media" });
+      }
+
+      const path = websiteMediaPath(req.user.id, slot, extension);
+      const { error } = await getSupabaseAdmin()
+        .storage.from(WEBSITE_MEDIA_BUCKET)
+        .upload(path, bytes, { contentType, upsert: true });
+      if (error) throw error;
+
+      const url = publicWebsiteMediaUrl(process.env.SUPABASE_URL, path);
+      res.json({
+        media: { url: `${url}?v=${Date.now()}`, path },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 router.put("/me", requireUser, async (req, res, next) => {
   try {
@@ -402,3 +470,5 @@ router.post("/me/publish", requireUser, async (req, res, next) => {
 module.exports = router;
 module.exports.normalizeTemplateId = normalizeTemplateId;
 module.exports.buildUpsert = buildUpsert;
+module.exports.websiteMediaPath = websiteMediaPath;
+module.exports.publicWebsiteMediaUrl = publicWebsiteMediaUrl;

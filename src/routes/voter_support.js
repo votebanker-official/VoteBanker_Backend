@@ -3,7 +3,7 @@ const express = require("express");
 const { authenticate } = require("../admin/access");
 const { getSupabaseAdmin } = require("../lib/clients");
 
-const SERVICE_NAME = "Personal Vote Banker";
+const SERVICE_NAME = "Voter Support Assistant";
 const SERVICE_PRICE_INR = 15000;
 const BOOKING_COLUMNS =
   "id, user_id, user_name, service_name, service_price_inr, booking_status, created_at, idempotency_key";
@@ -41,6 +41,60 @@ function isSchemaUnavailable(error) {
   );
 }
 
+function isBookingConstraintError(error) {
+  return Boolean(
+    error &&
+      ["22P02", "23502", "23503", "23514"].includes(error.code),
+  );
+}
+
+function isDatabaseUnavailable(error) {
+  if (!error) return false;
+  const code = String(error.code || "");
+  return (
+    code.startsWith("08") ||
+    [
+      "53300",
+      "57P01",
+      "PGRST000",
+      "PGRST001",
+      "PGRST002",
+      "PGRST003",
+      "ECONNREFUSED",
+      "ECONNRESET",
+      "ETIMEDOUT",
+      "ENOTFOUND",
+      "UND_ERR_CONNECT_TIMEOUT",
+    ].includes(code) ||
+    /fetch failed|network error|connection refused|timed out/i.test(
+      error.message || "",
+    )
+  );
+}
+
+function respondBookingError(error, res, next) {
+  if (isSchemaUnavailable(error)) {
+    return res.status(503).json({ error: "booking_schema_unavailable" });
+  }
+  if (error && error.code === "23505") {
+    return res.status(409).json({ error: "booking_conflict" });
+  }
+  if (isBookingConstraintError(error)) {
+    console.error("voter support booking constraint failure", {
+      code: error.code,
+      constraint: error.constraint,
+    });
+    return res.status(500).json({ error: "booking_save_failed" });
+  }
+  if (isDatabaseUnavailable(error)) {
+    console.error("voter support booking database unavailable", {
+      code: error.code,
+    });
+    return res.status(503).json({ error: "booking_unavailable" });
+  }
+  return next(error);
+}
+
 async function findBooking(admin, userId, idempotencyKey) {
   const { data, error } = await admin
     .from("voter_support_bookings")
@@ -75,10 +129,7 @@ function createVoterSupportRouter({
 
       return res.json({ bookings: (data || []).map(toApiBooking) });
     } catch (error) {
-      if (isSchemaUnavailable(error)) {
-        return res.status(503).json({ error: "booking_schema_unavailable" });
-      }
-      return next(error);
+      return respondBookingError(error, res, next);
     }
   });
 
@@ -153,10 +204,7 @@ function createVoterSupportRouter({
         created: true,
       });
     } catch (error) {
-      if (isSchemaUnavailable(error)) {
-        return res.status(503).json({ error: "booking_schema_unavailable" });
-      }
-      return next(error);
+      return respondBookingError(error, res, next);
     }
   });
 

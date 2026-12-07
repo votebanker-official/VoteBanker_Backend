@@ -19,7 +19,7 @@ const userWithoutName = {
 const keyA = "10000000-0000-4000-8000-000000000001";
 const keyB = "10000000-0000-4000-8000-000000000002";
 
-function fakeAdmin({ profiles = {} } = {}) {
+function fakeAdmin({ profiles = {}, insertError: configuredInsertError } = {}) {
   const bookings = [];
   let nextId = 1;
 
@@ -63,6 +63,22 @@ function fakeAdmin({ profiles = {} } = {}) {
             );
             if (duplicate) {
               insertError = { code: "23505", message: "unique violation" };
+              return query;
+            }
+            if (configuredInsertError) {
+              insertError = configuredInsertError;
+              return query;
+            }
+            if (
+              row.service_name !== "Voter Support Assistant" ||
+              row.service_price_inr !== 15000 ||
+              row.booking_status !== "pending_review"
+            ) {
+              insertError = {
+                code: "23514",
+                constraint: "voter_support_bookings_service",
+                message: "check constraint violation",
+              };
               return query;
             }
             insertedRow = {
@@ -210,4 +226,34 @@ test("booking creation requires a profile name", async () => {
       assert.equal(admin.bookings.length, 0);
     },
   );
+});
+
+test("booking constraint failures return a clear server error", async () => {
+  const admin = fakeAdmin({
+    profiles: { [userA.id]: { full_name: "Asha Leader" } },
+    insertError: {
+      code: "23514",
+      constraint: "voter_support_bookings_service",
+      message: "check constraint violation",
+    },
+  });
+  await withServer({ users: { "Bearer token-a": userA }, admin }, async (url) => {
+    const response = await postBooking(url, "Bearer token-a", keyA);
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), { error: "booking_save_failed" });
+    assert.equal(admin.bookings.length, 0);
+  });
+});
+
+test("booking database outages return a retryable service-unavailable error", async () => {
+  const admin = fakeAdmin({
+    profiles: { [userA.id]: { full_name: "Asha Leader" } },
+    insertError: { code: "08006", message: "connection failure" },
+  });
+  await withServer({ users: { "Bearer token-a": userA }, admin }, async (url) => {
+    const response = await postBooking(url, "Bearer token-a", keyA);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: "booking_unavailable" });
+    assert.equal(admin.bookings.length, 0);
+  });
 });

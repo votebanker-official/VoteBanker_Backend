@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const {
   normalizeTemplateId,
   buildUpsert,
+  websiteMediaPath,
+  publicWebsiteMediaUrl,
 } = require("../src/routes/websites");
 
 describe("website builder routes", () => {
@@ -51,5 +53,49 @@ describe("website builder routes", () => {
       null
     );
     assert.equal(built.error, "invalid_email");
+  });
+
+  it("persists existing website photo references when an update omits them", () => {
+    const built = buildUpsert(
+      {
+        templateId: "professional",
+        profileData: {
+          fullName: "Asha",
+          profilePhoto: {},
+          coverPhoto: { url: "" },
+        },
+      },
+      "user-1",
+      {
+        profile_data: {
+          profilePhoto: {
+            url: "https://storage.example/profile.jpg",
+            path: "user-1/website/profile-photo.jpg",
+          },
+          coverPhoto: {
+            url: "https://storage.example/cover.jpg",
+            path: "user-1/website/cover-photo.jpg",
+          },
+        },
+      }
+    );
+
+    assert.equal(
+      built.value.profile_data.profilePhoto.url,
+      "https://storage.example/profile.jpg"
+    );
+    assert.equal(
+      built.value.profile_data.coverPhoto.url,
+      "https://storage.example/cover.jpg"
+    );
+  });
+
+  it("builds user-scoped public storage references for website photos", () => {
+    const path = websiteMediaPath("user-1", "cover-photo", "jpg");
+    assert.equal(path, "user-1/website/cover-photo.jpg");
+    assert.equal(
+      publicWebsiteMediaUrl("https://example.supabase.co/", path),
+      "https://example.supabase.co/storage/v1/object/public/profile-photos/user-1/website/cover-photo.jpg"
+    );
   });
 });

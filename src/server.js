@@ -30,6 +30,7 @@ const { createTeamMembersRouter } = require("./team_members");
 const { createAdminRouter } = require("./routes/admin");
 const { createBlueTikRouter } = require("./routes/blue_tik");
 const { createCampaignMediaRouter } = require("./routes/campaign_media");
+const { createVoterSupportRouter } = require("./routes/voter_support");
 
 loadEnv();
 
@@ -155,6 +156,7 @@ app.get("/", (_req, res) => {
       "GET /api/admin/profiles",
       "GET /api/admin/voter-lists",
       "POST /api/blue-tik/requests",
+      "GET|POST /api/voter-support/bookings",
       "GET /api/admin/blue-tik",
       "GET /api/admin/purchases",
       "GET /api/admin/payments",
@@ -195,6 +197,7 @@ app.use("/api/volunteers", createVolunteersRouter());
 app.use("/api/team-members", createTeamMembersRouter());
 app.use("/api/admin", createAdminRouter());
 app.use("/api/blue-tik", createBlueTikRouter());
+app.use("/api/voter-support", createVoterSupportRouter());
 app.use("/api/campaign-media", createCampaignMediaRouter());
 
 app.use((_req, res) => {

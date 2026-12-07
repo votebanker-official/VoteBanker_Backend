@@ -9,6 +9,9 @@ const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 
+//facebook post 
+const socialRoutes = require('./routes/social');
+
 const authRoutes = require("./routes/auth");
 const locationRoutes = require("./routes/locations");
 const profileRoutes = require("./routes/profile");
@@ -45,7 +48,8 @@ app.use(
   }),
 );
 // Website drafts can include structured content; media base64 stays off the wire.
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
 const allowedOrigins = (process.env.CORS_ORIGINS || "")
   .split(",")
@@ -172,6 +176,7 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+app.use("/api/social", socialRoutes);
 app.get("/auth/callback", authRoutes.oauthCallback);
 app.post(
   "/auth/callback",
